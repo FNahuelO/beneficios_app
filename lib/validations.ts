@@ -79,7 +79,7 @@ export const medicalSpecialtySchema = z.object({
 
 export type MedicalSpecialtyFormData = z.infer<typeof medicalSpecialtySchema>
 
-// Esquema de pago
+// Esquema de pago (legacy / simulado)
 export const pagoSchema = z.preprocess(
   (data: any) => {
     if (typeof data === 'object' && data !== null) {
@@ -117,3 +117,67 @@ export const pagoSchema = z.preprocess(
 )
 
 export type PagoFormData = z.infer<typeof pagoSchema>
+
+export const billingSettingsSchema = z
+  .object({
+    pagosDebitoTarjetaEnabled: z.boolean(),
+    pagosDebitoCbuEnabled: z.boolean(),
+    suscripcionMontoMensual: z.number().positive('El monto debe ser mayor a 0'),
+    suscripcionDescripcion: z.string().min(3).max(255),
+    suscripcionShortDesc: z
+      .string()
+      .min(1)
+      .max(10, 'Máximo 10 caracteres (extracto bancario)'),
+    suscripcionActivacion: z.enum(['FIRMA', 'PRIMER_COBRO']),
+    suscripcionDiaCobro: z.number().int().min(1).max(28),
+    suscripcionMaxRechazos: z.number().int().min(1).max(12),
+  })
+  .refine((data) => data.pagosDebitoTarjetaEnabled || data.pagosDebitoCbuEnabled, {
+    message: 'Debés habilitar al menos un medio de débito',
+    path: ['pagosDebitoTarjetaEnabled'],
+  })
+
+export type BillingSettingsFormData = z.infer<typeof billingSettingsSchema>
+
+const adhesionBaseSchema = z.object({
+  registrationId: z.string().min(1, 'ID de registro requerido'),
+  titularNombre: z.string().min(3, 'Nombre del titular inválido').max(50),
+})
+
+export const adhesionTarjetaSchema = adhesionBaseSchema.extend({
+  medio: z.literal('TARJETA'),
+  numeroTarjeta: z
+    .string()
+    .min(1, 'El número de tarjeta es requerido')
+    .refine(
+      (val) => {
+        const cleaned = val.replace(/\s/g, '')
+        return cleaned.length >= 13 && cleaned.length <= 19 && /^\d+$/.test(cleaned)
+      },
+      { message: 'Número de tarjeta inválido' }
+    ),
+  nombreTitularTarjeta: z.string().min(3, 'Nombre del titular de la tarjeta inválido').max(255),
+})
+
+export const adhesionCbuSchema = adhesionBaseSchema.extend({
+  medio: z.literal('CBU'),
+  cbuNumber: z
+    .string()
+    .min(1)
+    .refine((val) => /^\d{22}$/.test(val.replace(/\s/g, '')), {
+      message: 'El CBU debe tener 22 dígitos',
+    }),
+  cbuHolderName: z.string().min(3, 'Nombre del titular de la cuenta inválido').max(255),
+  cbuHolderIdNumber: z
+    .string()
+    .min(7)
+    .max(11)
+    .regex(/^\d+$/, 'CUIT/CUIL inválido'),
+})
+
+export const adhesionSchema = z.discriminatedUnion('medio', [
+  adhesionTarjetaSchema,
+  adhesionCbuSchema,
+])
+
+export type AdhesionFormData = z.infer<typeof adhesionSchema>

@@ -219,6 +219,14 @@ async function main() {
       mensajeInformativo:
         'Nuestro servicio de telemedicina está disponible las 24 horas, los 7 días de la semana. Comunicate para recibir atención médica a distancia.',
       nombreOrganizacion: 'Mi Organización',
+      pagosDebitoTarjetaEnabled: true,
+      pagosDebitoCbuEnabled: true,
+      suscripcionMontoMensual: 5000,
+      suscripcionDescripcion: 'Membresía nexo',
+      suscripcionShortDesc: 'NEXO',
+      suscripcionActivacion: 'PRIMER_COBRO',
+      suscripcionDiaCobro: 1,
+      suscripcionMaxRechazos: 3,
     },
   })
 

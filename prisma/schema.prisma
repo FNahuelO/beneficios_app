@@ -20,6 +20,7 @@ model User {
   registration  RegistrationRequest?
   credential    Credential?
   payments      Payment[]
+  subscription  Subscription?
 }
 
 model RegistrationRequest {
@@ -95,7 +96,18 @@ model Settings {
   mensajeInformativo String?  @db.Text
   nombreOrganizacion String?  @default("Mi Organización")
   logoUrl            String?
-  updatedAt          DateTime @updatedAt
+
+  // Cobro recurrente Pagos360
+  pagosDebitoTarjetaEnabled Boolean @default(true)
+  pagosDebitoCbuEnabled     Boolean @default(true)
+  suscripcionMontoMensual   Float   @default(0)
+  suscripcionDescripcion    String  @default("Membresía nexo")
+  suscripcionShortDesc      String  @default("NEXO") // máx 10 chars (extracto bancario CBU)
+  suscripcionActivacion     SubscriptionActivation @default(PRIMER_COBRO)
+  suscripcionDiaCobro       Int     @default(1) // día del mes para disparar débitos
+  suscripcionMaxRechazos    Int     @default(3)
+
+  updatedAt DateTime @updatedAt
 }
 
 model MedicalSpecialty {
@@ -127,6 +139,34 @@ enum PaymentStatus {
   REEMBOLSADO
 }
 
+enum SubscriptionActivation {
+  FIRMA
+  PRIMER_COBRO
+}
+
+enum DebitMedio {
+  TARJETA
+  CBU
+}
+
+enum SubscriptionStatus {
+  PENDIENTE_FIRMA
+  FIRMADA
+  ACTIVA
+  PAUSADA
+  CANCELADA
+  VENCIDA
+}
+
+enum DebitChargeStatus {
+  PENDIENTE
+  PAGADO
+  RECHAZADO
+  CANCELADO
+  REVERTIDO
+  REEMBOLSADO
+}
+
 model Payment {
   id                String        @id @default(cuid())
   userId            String
@@ -134,12 +174,63 @@ model Payment {
   registrationId    String        // ID de la solicitud de registro asociada
   monto             Float         @default(0)
   moneda            String        @default("ARS")
-  metodoPago        String        // "tarjeta", "transferencia", etc.
-  numeroTarjeta     String?       // Últimos 4 dígitos (encriptado o hasheado)
+  metodoPago        String        // "tarjeta", "cbu", etc.
+  numeroTarjeta     String?       // Últimos 4 dígitos
   nombreTitular     String?
   estado            PaymentStatus @default(PENDIENTE)
   referenciaExterna String?       // ID de referencia del servicio de pago externo
   metadata          String?       @db.Text // JSON con información adicional
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
+  debitCharge       DebitCharge?
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registrationId       String
+  medio                DebitMedio
+  estado               SubscriptionStatus @default(PENDIENTE_FIRMA)
+  adhesionId           Int?
+  adhesionExternalRef  String?
+  lastFourDigits       String?
+  cardBrand            String?
+  bankName             String?
+  cbuMasked            String?
+  holderName           String?
+  montoMensual         Float
+  moneda               String             @default("ARS")
+  nextDebitAt          DateTime?
+  lastPaidAt           DateTime?
+  rejectedCount        Int                @default(0)
+  metadata             String?            @db.Text
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  charges              DebitCharge[]
+
+  @@index([estado])
+  @@index([adhesionId])
+}
+
+model DebitCharge {
+  id              String            @id @default(cuid())
+  subscriptionId  String
+  subscription    Subscription      @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  paymentId       String?           @unique
+  payment         Payment?          @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  estado          DebitChargeStatus @default(PENDIENTE)
+  monto           Float
+  periodoMes      Int
+  periodoAnio     Int
+  debitRequestId  Int?
+  dueDate         DateTime?
+  paidAt          DateTime?
+  metadata        String?           @db.Text
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([subscriptionId, periodoMes, periodoAnio])
+  @@index([debitRequestId])
+  @@index([estado])
 }

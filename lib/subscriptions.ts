@@ -7,7 +7,7 @@ import {
   SubscriptionStatus,
 } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { sendEmail, emailSolicitudAprobada } from '@/lib/email'
+import { sendEmail, emailSolicitudAprobada, emailPagoInicialConfirmado } from '@/lib/email'
 import {
   createCardDebitRequest,
   createCbuDebitRequest,
@@ -418,6 +418,16 @@ export async function handleInitialPaymentPaid(paymentRequestId: number) {
       estado: SubscriptionStatus.PENDIENTE_FIRMA,
       lastPaidAt: new Date(),
     },
+  })
+
+  const pagoMail = emailPagoInicialConfirmado(
+    subscription.user.registration?.nombreCompleto || subscription.user.email,
+    subscription.montoMensual
+  )
+  await sendEmail({
+    to: subscription.user.email,
+    subject: pagoMail.subject,
+    html: pagoMail.html,
   })
 
   return subscription.id

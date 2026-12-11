@@ -150,8 +150,9 @@ enum DebitMedio {
 }
 
 enum SubscriptionStatus {
-  PENDIENTE_FIRMA
-  FIRMADA
+  PENDIENTE_PAGO_INICIAL // Tarjeta: esperando checkout del primer mes
+  PENDIENTE_FIRMA        // Esperando firma de adhesión (CBU desde el inicio; tarjeta tras pagar)
+  FIRMADA                // Adhesión firmada; CBU puede estar esperando primer débito
   ACTIVA
   PAUSADA
   CANCELADA
@@ -186,31 +187,34 @@ model Payment {
 }
 
 model Subscription {
-  id                   String             @id @default(cuid())
-  userId               String             @unique
-  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  registrationId       String
-  medio                DebitMedio
-  estado               SubscriptionStatus @default(PENDIENTE_FIRMA)
-  adhesionId           Int?
-  adhesionExternalRef  String?
-  lastFourDigits       String?
-  cardBrand            String?
-  bankName             String?
-  cbuMasked            String?
-  holderName           String?
-  montoMensual         Float
-  moneda               String             @default("ARS")
-  nextDebitAt          DateTime?
-  lastPaidAt           DateTime?
-  rejectedCount        Int                @default(0)
-  metadata             String?            @db.Text
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
-  charges              DebitCharge[]
+  id                      String             @id @default(cuid())
+  userId                  String             @unique
+  user                    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registrationId          String
+  medio                   DebitMedio
+  estado                  SubscriptionStatus @default(PENDIENTE_FIRMA)
+  adhesionId              Int?
+  adhesionExternalRef     String?
+  initialPaymentRequestId Int?
+  initialPaymentPaidAt    DateTime?
+  lastFourDigits          String?
+  cardBrand               String?
+  bankName                String?
+  cbuMasked               String?
+  holderName              String?
+  montoMensual            Float
+  moneda                  String             @default("ARS")
+  nextDebitAt             DateTime?
+  lastPaidAt              DateTime?
+  rejectedCount           Int                @default(0)
+  metadata                String?            @db.Text
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+  charges                 DebitCharge[]
 
   @@index([estado])
   @@index([adhesionId])
+  @@index([initialPaymentRequestId])
 }
 
 model DebitCharge {

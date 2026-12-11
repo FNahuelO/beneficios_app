@@ -3,6 +3,20 @@ export type Pagos360Env = 'sandbox' | 'production'
 export type Pagos360AdhesionState = 'pending_to_sign' | 'signed' | 'canceled' | string
 export type Pagos360DebitState = 'pending' | 'paid' | 'rejected' | 'canceled' | 'reverted' | 'refunded' | string
 
+export interface PaymentRequest {
+  id: number
+  type: string
+  state: string
+  created_at: string
+  external_reference?: string
+  payer_name: string
+  description: string
+  first_due_date: string
+  first_total: number
+  checkout_url: string
+  metadata?: Record<string, unknown>
+}
+
 export interface CardAdhesion {
   id: number
   external_reference: string

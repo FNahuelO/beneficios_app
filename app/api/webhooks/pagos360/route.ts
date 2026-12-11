@@ -6,6 +6,7 @@ import {
   handleAdhesionSigned,
   handleDebitPaid,
   handleDebitRejected,
+  handleInitialPaymentPaid,
 } from '@/lib/subscriptions'
 
 export async function POST(request: NextRequest) {
@@ -20,6 +21,12 @@ export async function POST(request: NextRequest) {
     }
 
     console.log('Webhook Pagos360:', { entityName, type, entityId })
+
+    if (entityName === 'payment_request') {
+      if (type === 'paid') {
+        await handleInitialPaymentPaid(entityId)
+      }
+    }
 
     if (entityName === 'card_adhesion') {
       if (type === 'signed') {
@@ -56,8 +63,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true })
   } catch (error) {
     console.error('Error procesando webhook Pagos360:', error)
-    // Respondemos 200 para evitar reintentos infinitos por bugs internos;
-    // Pagos360 reintenta en 5xx. Logueamos para depurar.
     return NextResponse.json({ received: true, warning: 'processed_with_error' }, { status: 200 })
   }
 }

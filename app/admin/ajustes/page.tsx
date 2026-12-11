@@ -243,7 +243,7 @@ export default function AjustesAdminPage() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Activación de la membresía</Label>
+                  <Label>Activación (referencia)</Label>
                   <Select
                     value={activacion}
                     onValueChange={(value) =>
@@ -254,10 +254,14 @@ export default function AjustesAdminPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="PRIMER_COBRO">Al primer cobro exitoso</SelectItem>
-                      <SelectItem value="FIRMA">Al firmar la adhesión</SelectItem>
+                      <SelectItem value="PRIMER_COBRO">CBU: al primer cobro</SelectItem>
+                      <SelectItem value="FIRMA">Tarjeta: al firmar adhesión (tras pagar)</SelectItem>
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Flujo real: tarjeta = pagar → adherir → activar al firmar. CBU = adherir →
+                    debitar → activar al paid.
+                  </p>
                 </div>
 
                 <div className="space-y-2">

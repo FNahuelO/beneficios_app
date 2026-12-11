@@ -58,21 +58,40 @@ export async function POST(request: NextRequest) {
       where: { userId: registration.userId },
     })
 
-    const estadosEnCurso: SubscriptionStatus[] = [
-      SubscriptionStatus.ACTIVA,
-      SubscriptionStatus.FIRMADA,
+    if (existing?.estado === SubscriptionStatus.ACTIVA) {
+      return NextResponse.json(
+        { error: 'La suscripción ya está activa', subscriptionId: existing.id },
+        { status: 409 }
+      )
+    }
+
+    const adhesionesEnCurso: SubscriptionStatus[] = [
       SubscriptionStatus.PENDIENTE_FIRMA,
+      SubscriptionStatus.FIRMADA,
     ]
 
-    if (existing && estadosEnCurso.includes(existing.estado)) {
+    if (existing?.adhesionId && adhesionesEnCurso.includes(existing.estado)) {
       return NextResponse.json(
         {
-          error: 'Ya existe una adhesión en curso para este usuario',
+          error: 'Ya existe una adhesión en curso. Revisá tu email para firmarla.',
           subscriptionId: existing.id,
           estado: existing.estado,
         },
         { status: 409 }
       )
+    }
+
+    // Tarjeta: primero hay que pagar el mes inicial
+    if (data.medio === 'TARJETA') {
+      if (!existing?.initialPaymentPaidAt) {
+        return NextResponse.json(
+          {
+            error:
+              'Primero tenés que pagar el primer mes. Después podés adherirte al débito automático.',
+          },
+          { status: 400 }
+        )
+      }
     }
 
     const externalReference = `REG-${registration.id}`
@@ -134,40 +153,31 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const subscriptionData = {
+      registrationId: registration.id,
+      medio: data.medio as DebitMedio,
+      estado: SubscriptionStatus.PENDIENTE_FIRMA,
+      adhesionId,
+      adhesionExternalRef: externalReference,
+      lastFourDigits,
+      cardBrand,
+      bankName,
+      cbuMasked,
+      holderName,
+      montoMensual: settings.suscripcionMontoMensual,
+      rejectedCount: 0,
+      metadata: JSON.stringify(metadata),
+    }
+
     const subscription = existing
       ? await prisma.subscription.update({
           where: { id: existing.id },
-          data: {
-            registrationId: registration.id,
-            medio: data.medio as DebitMedio,
-            estado: SubscriptionStatus.PENDIENTE_FIRMA,
-            adhesionId,
-            adhesionExternalRef: externalReference,
-            lastFourDigits,
-            cardBrand,
-            bankName,
-            cbuMasked,
-            holderName,
-            montoMensual: settings.suscripcionMontoMensual,
-            rejectedCount: 0,
-            metadata: JSON.stringify(metadata),
-          },
+          data: subscriptionData,
         })
       : await prisma.subscription.create({
           data: {
             userId: registration.userId,
-            registrationId: registration.id,
-            medio: data.medio as DebitMedio,
-            estado: SubscriptionStatus.PENDIENTE_FIRMA,
-            adhesionId,
-            adhesionExternalRef: externalReference,
-            lastFourDigits,
-            cardBrand,
-            bankName,
-            cbuMasked,
-            holderName,
-            montoMensual: settings.suscripcionMontoMensual,
-            metadata: JSON.stringify(metadata),
+            ...subscriptionData,
           },
         })
 
@@ -178,7 +188,9 @@ export async function POST(request: NextRequest) {
       estado: subscription.estado,
       montoMensual: subscription.montoMensual,
       message:
-        'Adhesión creada. Revisá tu email para firmar/autorizar el débito automático con Pagos360.',
+        data.medio === 'TARJETA'
+          ? 'Adhesión creada. Firmala por email: al autorizar se activa tu membresía y el débito queda programado para los próximos meses.'
+          : 'Adhesión creada. Firmala por email: al autorizar debitamos el primer mes y recién ahí se activa la membresía.',
     })
   } catch (error: any) {
     console.error('Error creando adhesión:', error)

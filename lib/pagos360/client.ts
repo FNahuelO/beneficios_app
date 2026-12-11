@@ -5,6 +5,7 @@ import {
   CbuDebitRequest,
   Pagos360Env,
   Pagos360Error,
+  PaymentRequest,
 } from './types'
 
 export { Pagos360Error }
@@ -61,6 +62,43 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function isPagos360Configured(): boolean {
   return Boolean(process.env.PAGOS360_API_KEY)
+}
+
+export async function createPaymentRequest(input: {
+  description: string
+  firstDueDate: string
+  firstTotal: number
+  payerName: string
+  payerEmail?: string
+  externalReference?: string
+  backUrlSuccess?: string
+  backUrlPending?: string
+  backUrlRejected?: string
+  excludedChannels?: string[]
+  metadata?: Record<string, unknown>
+}): Promise<PaymentRequest> {
+  return request<PaymentRequest>('/payment-request', {
+    method: 'POST',
+    body: JSON.stringify({
+      payment_request: {
+        description: input.description.slice(0, 500),
+        first_due_date: input.firstDueDate,
+        first_total: Number(input.firstTotal.toFixed(2)),
+        payer_name: input.payerName.slice(0, 255),
+        payer_email: input.payerEmail?.slice(0, 255),
+        external_reference: input.externalReference?.slice(0, 255),
+        back_url_success: input.backUrlSuccess?.slice(0, 255),
+        back_url_pending: input.backUrlPending?.slice(0, 255),
+        back_url_rejected: input.backUrlRejected?.slice(0, 255),
+        excluded_channels: input.excludedChannels,
+        metadata: input.metadata,
+      },
+    }),
+  })
+}
+
+export async function getPaymentRequest(id: number): Promise<PaymentRequest> {
+  return request<PaymentRequest>(`/payment-request/${id}`)
 }
 
 export async function createCardAdhesion(input: {

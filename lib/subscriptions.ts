@@ -4,7 +4,6 @@ import {
   PaymentStatus,
   Prisma,
   RegEstado,
-  SubscriptionActivation,
   SubscriptionStatus,
 } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -17,6 +16,7 @@ import {
   getCardDebitRequest,
   getCbuAdhesion,
   getCbuDebitRequest,
+  getPaymentRequest,
 } from '@/lib/pagos360/client'
 
 export async function getBillingSettings() {
@@ -40,6 +40,24 @@ export function computeNextDebitAt(diaCobro: number, from = new Date()): Date {
 
 export function periodFromDate(date: Date) {
   return { mes: date.getMonth() + 1, anio: date.getFullYear() }
+}
+
+/** Pagos360 exige mes/año de débito en tarjeta estrictamente mayor al período actual. */
+export function nextMonthPeriod(from = new Date()) {
+  const next = new Date(from.getFullYear(), from.getMonth() + 1, 1)
+  return periodFromDate(next)
+}
+
+export function ensureCardDebitPeriod(
+  period: { mes: number; anio: number },
+  from = new Date()
+) {
+  const current = periodFromDate(from)
+  const isCurrentOrPast =
+    period.anio < current.anio ||
+    (period.anio === current.anio && period.mes <= current.mes)
+
+  return isCurrentOrPast ? nextMonthPeriod(from) : period
 }
 
 async function approveMembership(params: {
@@ -114,7 +132,13 @@ export async function createDebitForSubscription(
 
   const settings = await getBillingSettings()
   const dueDate = options?.dueDate || computeNextDebitAt(settings.suscripcionDiaCobro, new Date())
-  const period = options?.forcePeriod || periodFromDate(dueDate)
+  let period = options?.forcePeriod || periodFromDate(dueDate)
+
+  // Débito en tarjeta: el período debe ser mayor al mes en curso (regla Pagos360).
+  // Visa/MC liquidan días 10 y 20; hay que crear la solicitud con ≥24h de anticipación.
+  if (subscription.medio === DebitMedio.TARJETA) {
+    period = ensureCardDebitPeriod(period)
+  }
 
   const existing = await prisma.debitCharge.findUnique({
     where: {
@@ -194,7 +218,7 @@ export async function createDebitForSubscription(
   return charge
 }
 
-export async function handleAdhesionSigned(params: {
+async function findSubscriptionByAdhesion(params: {
   medio: DebitMedio
   adhesionId: number
 }) {
@@ -212,61 +236,188 @@ export async function handleAdhesionSigned(params: {
     },
   })
 
-  if (!subscription) {
-    // Fallback: sync by consulting adhesion external_reference
-    const adhesion =
-      params.medio === DebitMedio.TARJETA
-        ? await getCardAdhesion(params.adhesionId)
-        : await getCbuAdhesion(params.adhesionId)
+  if (subscription) return subscription
 
-    const byRef = await prisma.subscription.findFirst({
-      where: { adhesionExternalRef: adhesion.external_reference },
-      include: {
-        user: { include: { registration: true } },
+  const adhesion =
+    params.medio === DebitMedio.TARJETA
+      ? await getCardAdhesion(params.adhesionId)
+      : await getCbuAdhesion(params.adhesionId)
+
+  const byRef = await prisma.subscription.findFirst({
+    where: { adhesionExternalRef: adhesion.external_reference },
+    include: {
+      user: { include: { registration: true } },
+    },
+  })
+
+  if (!byRef) return null
+
+  return prisma.subscription.update({
+    where: { id: byRef.id },
+    data: { adhesionId: params.adhesionId },
+    include: {
+      user: { include: { registration: true } },
+    },
+  })
+}
+
+/**
+ * Tarjeta: pago inicial (checkout) → adhesión → al firmar se activa.
+ * CBU: adhesión → al firmar se crea el primer débito → al paid se activa.
+ */
+export async function handleAdhesionSigned(params: {
+  medio: DebitMedio
+  adhesionId: number
+}) {
+  const subscription = await findSubscriptionByAdhesion(params)
+  if (!subscription) return null
+
+  const settings = await getBillingSettings()
+  const now = new Date()
+
+  if (params.medio === DebitMedio.TARJETA) {
+    if (!subscription.initialPaymentPaidAt) {
+      throw new Error(
+        'La adhesión de tarjeta se firmó sin pago inicial confirmado; no se activa la membresía'
+      )
+    }
+
+    const currentPeriod = periodFromDate(now)
+
+    // Registrar el mes actual como ya abonado por el checkout (evita doble cobro)
+    await prisma.debitCharge.upsert({
+      where: {
+        subscriptionId_periodoMes_periodoAnio: {
+          subscriptionId: subscription.id,
+          periodoMes: currentPeriod.mes,
+          periodoAnio: currentPeriod.anio,
+        },
+      },
+      update: {
+        estado: DebitChargeStatus.PAGADO,
+        paidAt: subscription.initialPaymentPaidAt,
+        monto: subscription.montoMensual,
+      },
+      create: {
+        subscriptionId: subscription.id,
+        monto: subscription.montoMensual,
+        periodoMes: currentPeriod.mes,
+        periodoAnio: currentPeriod.anio,
+        estado: DebitChargeStatus.PAGADO,
+        paidAt: subscription.initialPaymentPaidAt,
+        metadata: JSON.stringify({
+          source: 'payment_request_inicial',
+          paymentRequestId: subscription.initialPaymentRequestId,
+        }),
       },
     })
 
-    if (!byRef) return null
-
     await prisma.subscription.update({
-      where: { id: byRef.id },
-      data: { adhesionId: params.adhesionId },
+      where: { id: subscription.id },
+      data: {
+        estado: SubscriptionStatus.ACTIVA,
+        lastPaidAt: subscription.initialPaymentPaidAt,
+        nextDebitAt: computeNextDebitAt(settings.suscripcionDiaCobro, now),
+        rejectedCount: 0,
+      },
     })
 
-    return handleAdhesionSigned(params)
+    if (subscription.user.registration) {
+      await approveMembership({
+        userId: subscription.userId,
+        registrationId: subscription.registrationId,
+        nombreCompleto: subscription.user.registration.nombreCompleto,
+        documento: subscription.user.registration.documento,
+        email: subscription.user.email,
+      })
+    }
+
+    // Recurrente desde el próximo mes
+    await createDebitForSubscription(subscription.id, {
+      forcePeriod: nextMonthPeriod(now),
+      dueDate: new Date(now.getFullYear(), now.getMonth() + 1, settings.suscripcionDiaCobro, 12),
+    })
+
+    return subscription.id
   }
 
-  const settings = await getBillingSettings()
+  // CBU: firmar + primer débito inmediato; activación al paid
+  await prisma.subscription.update({
+    where: { id: subscription.id },
+    data: {
+      estado: SubscriptionStatus.FIRMADA,
+      nextDebitAt: now,
+    },
+  })
+
+  await createDebitForSubscription(subscription.id, {
+    forcePeriod: periodFromDate(now),
+    dueDate: now,
+  })
+
+  return subscription.id
+}
+
+/** Primer mes con tarjeta vía checkout (payment_request). No activa membresía. */
+export async function handleInitialPaymentPaid(paymentRequestId: number) {
+  let subscription = await prisma.subscription.findFirst({
+    where: { initialPaymentRequestId: paymentRequestId },
+    include: { user: { include: { registration: true } } },
+  })
+
+  if (!subscription) {
+    const remote = await getPaymentRequest(paymentRequestId)
+    if (remote.external_reference?.startsWith('REG-')) {
+      const registrationId = remote.external_reference.replace(/^REG-/, '')
+      subscription = await prisma.subscription.findFirst({
+        where: { registrationId, medio: DebitMedio.TARJETA },
+        include: { user: { include: { registration: true } } },
+      })
+      if (subscription) {
+        await prisma.subscription.update({
+          where: { id: subscription.id },
+          data: { initialPaymentRequestId: paymentRequestId },
+        })
+      }
+    }
+  }
+
+  if (!subscription) return null
+  if (subscription.initialPaymentPaidAt) return subscription.id
+
+  const existingPayment = await prisma.payment.findFirst({
+    where: {
+      userId: subscription.userId,
+      referenciaExterna: `PR-${paymentRequestId}`,
+    },
+  })
+
+  if (!existingPayment) {
+    await prisma.payment.create({
+      data: {
+        userId: subscription.userId,
+        registrationId: subscription.registrationId,
+        monto: subscription.montoMensual,
+        moneda: subscription.moneda,
+        metodoPago: 'tarjeta_inicial',
+        estado: PaymentStatus.COMPLETADO,
+        referenciaExterna: `PR-${paymentRequestId}`,
+        metadata: JSON.stringify({
+          type: 'payment_request',
+          paymentRequestId,
+          subscriptionId: subscription.id,
+        }),
+      },
+    })
+  }
 
   await prisma.subscription.update({
     where: { id: subscription.id },
     data: {
-      estado:
-        settings.suscripcionActivacion === SubscriptionActivation.FIRMA
-          ? SubscriptionStatus.ACTIVA
-          : SubscriptionStatus.FIRMADA,
-      nextDebitAt: computeNextDebitAt(settings.suscripcionDiaCobro),
+      initialPaymentPaidAt: new Date(),
+      estado: SubscriptionStatus.PENDIENTE_FIRMA,
+      lastPaidAt: new Date(),
     },
-  })
-
-  if (
-    settings.suscripcionActivacion === SubscriptionActivation.FIRMA &&
-    subscription.user.registration
-  ) {
-    await approveMembership({
-      userId: subscription.userId,
-      registrationId: subscription.registrationId,
-      nombreCompleto: subscription.user.registration.nombreCompleto,
-      documento: subscription.user.registration.documento,
-      email: subscription.user.email,
-    })
-  }
-
-  // Primer débito inmediato (o del período actual)
-  const now = new Date()
-  await createDebitForSubscription(subscription.id, {
-    forcePeriod: periodFromDate(now),
-    dueDate: now,
   })
 
   return subscription.id
@@ -458,7 +609,8 @@ export async function handleAdhesionCanceled(params: {
 
 export async function processDueDebits() {
   const now = new Date()
-  const currentPeriod = periodFromDate(now)
+  const cardPeriod = nextMonthPeriod(now)
+  const cbuPeriod = periodFromDate(now)
 
   const subscriptions = await prisma.subscription.findMany({
     where: {
@@ -472,7 +624,7 @@ export async function processDueDebits() {
   for (const sub of subscriptions) {
     try {
       await createDebitForSubscription(sub.id, {
-        forcePeriod: currentPeriod,
+        forcePeriod: sub.medio === DebitMedio.TARJETA ? cardPeriod : cbuPeriod,
         dueDate: now,
       })
       results.push({ subscriptionId: sub.id, ok: true })

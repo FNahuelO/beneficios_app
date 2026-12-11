@@ -2,7 +2,7 @@
   "buildCommand": "prisma generate && next build",
   "installCommand": "npm install",
   "framework": "nextjs",
-  "regions": ["gru1"],
+  "regions": ["iad1"],
   "crons": [
     {
       "path": "/api/cron/debitos",

@@ -9,40 +9,24 @@ type StepDef = {
   short: string
 }
 
-const TARJETA_STEPS: StepDef[] = [
+/** Flujo único: datos → pago primer mes (tarjeta) → adhesión (tarjeta/CBU) → firma */
+const FLOW_STEPS: StepDef[] = [
   { id: 'datos', label: 'Tus datos', short: '1' },
   { id: 'pago', label: 'Primer mes', short: '2' },
   { id: 'adhesion', label: 'Débito automático', short: '3' },
   { id: 'firma', label: 'Activación', short: '4' },
 ]
 
-const CBU_STEPS: StepDef[] = [
-  { id: 'datos', label: 'Tus datos', short: '1' },
-  { id: 'adhesion', label: 'Adhesión CBU', short: '2' },
-  { id: 'firma', label: 'Activación', short: '3' },
-]
-
-export function getStepsForMedio(medio: 'TARJETA' | 'CBU' | null) {
-  return medio === 'CBU' ? CBU_STEPS : TARJETA_STEPS
-}
-
-export function RegistrationStepper({
-  medio,
-  current,
-}: {
-  medio: 'TARJETA' | 'CBU' | null
-  current: FlowStepId
-}) {
-  const steps = getStepsForMedio(medio)
+export function RegistrationStepper({ current }: { current: FlowStepId }) {
   const currentIndex = Math.max(
     0,
-    steps.findIndex((s) => s.id === current)
+    FLOW_STEPS.findIndex((s) => s.id === current)
   )
 
   return (
     <nav aria-label="Progreso de activación" className="mb-8">
       <ol className="flex items-start justify-between gap-1">
-        {steps.map((step, index) => {
+        {FLOW_STEPS.map((step, index) => {
           const done = index < currentIndex
           const active = index === currentIndex
           return (
@@ -61,12 +45,14 @@ export function RegistrationStepper({
                     'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold',
                     done && 'bg-[var(--nexo-teal)] text-white',
                     active && 'bg-[var(--nexo-ink)] text-white',
-                    !done && !active && 'bg-white text-[var(--nexo-deep)]/50 ring-1 ring-[var(--nexo-deep)]/20'
+                    !done &&
+                      !active &&
+                      'bg-white text-[var(--nexo-deep)]/50 ring-1 ring-[var(--nexo-deep)]/20'
                   )}
                 >
                   {done ? <Check className="h-4 w-4" /> : step.short}
                 </span>
-                {index < steps.length - 1 && (
+                {index < FLOW_STEPS.length - 1 && (
                   <div
                     className={cn(
                       'h-0.5 flex-1',

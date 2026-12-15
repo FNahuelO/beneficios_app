@@ -34,8 +34,13 @@ export async function POST(request: NextRequest) {
     const body = schema.parse(await request.json())
     const settings = await getBillingSettings()
 
-    if (!settings.pagosDebitoTarjetaEnabled) {
-      return NextResponse.json({ error: 'El pago con tarjeta no está habilitado' }, { status: 400 })
+    // El primer mes siempre se cobra por checkout con tarjeta (aunque el débito
+    // recurrente después sea CBU).
+    if (!settings.pagosDebitoTarjetaEnabled && !settings.pagosDebitoCbuEnabled) {
+      return NextResponse.json(
+        { error: 'No hay medios de cobro habilitados para la membresía' },
+        { status: 400 }
+      )
     }
 
     if (settings.suscripcionMontoMensual <= 0) {

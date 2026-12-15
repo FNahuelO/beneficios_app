@@ -269,8 +269,8 @@ async function findSubscriptionByAdhesion(params: {
 }
 
 /**
- * Tarjeta: pago inicial (checkout) → adhesión → al firmar se activa.
- * CBU: adhesión → al firmar se crea el primer débito → al paid se activa.
+ * Flujo unificado: pago inicial con tarjeta → adhesión (tarjeta o CBU) → al firmar se activa.
+ * El mes actual queda marcado como pago por el checkout; el recurrente arranca el mes siguiente.
  */
 export async function handleAdhesionSigned(params: {
   medio: DebitMedio
@@ -282,86 +282,67 @@ export async function handleAdhesionSigned(params: {
   const settings = await getBillingSettings()
   const now = new Date()
 
-  if (params.medio === DebitMedio.TARJETA) {
-    if (!subscription.initialPaymentPaidAt) {
-      throw new Error(
-        'La adhesión de tarjeta se firmó sin pago inicial confirmado; no se activa la membresía'
-      )
-    }
-
-    const currentPeriod = periodFromDate(now)
-
-    // Registrar el mes actual como ya abonado por el checkout (evita doble cobro)
-    await prisma.debitCharge.upsert({
-      where: {
-        subscriptionId_periodoMes_periodoAnio: {
-          subscriptionId: subscription.id,
-          periodoMes: currentPeriod.mes,
-          periodoAnio: currentPeriod.anio,
-        },
-      },
-      update: {
-        estado: DebitChargeStatus.PAGADO,
-        paidAt: subscription.initialPaymentPaidAt,
-        monto: subscription.montoMensual,
-      },
-      create: {
-        subscriptionId: subscription.id,
-        monto: subscription.montoMensual,
-        periodoMes: currentPeriod.mes,
-        periodoAnio: currentPeriod.anio,
-        estado: DebitChargeStatus.PAGADO,
-        paidAt: subscription.initialPaymentPaidAt,
-        metadata: JSON.stringify({
-          source: 'payment_request_inicial',
-          paymentRequestId: subscription.initialPaymentRequestId,
-        }),
-      },
-    })
-
-    await prisma.subscription.update({
-      where: { id: subscription.id },
-      data: {
-        estado: SubscriptionStatus.ACTIVA,
-        lastPaidAt: subscription.initialPaymentPaidAt,
-        nextDebitAt: computeNextDebitAt(settings.suscripcionDiaCobro, now),
-        rejectedCount: 0,
-      },
-    })
-
-    if (subscription.user.registration) {
-      await approveMembership({
-        userId: subscription.userId,
-        registrationId: subscription.registrationId,
-        nombreCompleto: subscription.user.registration.nombreCompleto,
-        documento: subscription.user.registration.documento,
-        email: subscription.user.email,
-      })
-    }
-
-    // Recurrente desde el próximo mes
-    await createDebitForSubscription(subscription.id, {
-      forcePeriod: nextMonthPeriod(now),
-      dueDate: new Date(now.getFullYear(), now.getMonth() + 1, settings.suscripcionDiaCobro, 12),
-    })
-
-    return subscription.id
+  if (!subscription.initialPaymentPaidAt) {
+    throw new Error(
+      'La adhesión se firmó sin pago inicial confirmado; no se activa la membresía'
+    )
   }
 
-  // CBU: firmar + primer débito (≥72hs hábiles); activación al paid
-  const cbuDue = await getNextBusinessDay(now, 3)
+  const currentPeriod = periodFromDate(now)
+
+  // Registrar el mes actual como ya abonado por el checkout (evita doble cobro)
+  await prisma.debitCharge.upsert({
+    where: {
+      subscriptionId_periodoMes_periodoAnio: {
+        subscriptionId: subscription.id,
+        periodoMes: currentPeriod.mes,
+        periodoAnio: currentPeriod.anio,
+      },
+    },
+    update: {
+      estado: DebitChargeStatus.PAGADO,
+      paidAt: subscription.initialPaymentPaidAt,
+      monto: subscription.montoMensual,
+    },
+    create: {
+      subscriptionId: subscription.id,
+      monto: subscription.montoMensual,
+      periodoMes: currentPeriod.mes,
+      periodoAnio: currentPeriod.anio,
+      estado: DebitChargeStatus.PAGADO,
+      paidAt: subscription.initialPaymentPaidAt,
+      metadata: JSON.stringify({
+        source: 'payment_request_inicial',
+        paymentRequestId: subscription.initialPaymentRequestId,
+        adhesionMedio: params.medio,
+      }),
+    },
+  })
 
   await prisma.subscription.update({
     where: { id: subscription.id },
     data: {
-      estado: SubscriptionStatus.FIRMADA,
-      nextDebitAt: cbuDue,
+      estado: SubscriptionStatus.ACTIVA,
+      lastPaidAt: subscription.initialPaymentPaidAt,
+      nextDebitAt: computeNextDebitAt(settings.suscripcionDiaCobro, now),
+      rejectedCount: 0,
     },
   })
 
+  if (subscription.user.registration) {
+    await approveMembership({
+      userId: subscription.userId,
+      registrationId: subscription.registrationId,
+      nombreCompleto: subscription.user.registration.nombreCompleto,
+      documento: subscription.user.registration.documento,
+      email: subscription.user.email,
+    })
+  }
+
+  // Recurrente desde el próximo mes (tarjeta o CBU según la adhesión firmada)
   await createDebitForSubscription(subscription.id, {
-    forcePeriod: periodFromDate(cbuDue),
-    dueDate: cbuDue,
+    forcePeriod: nextMonthPeriod(now),
+    dueDate: new Date(now.getFullYear(), now.getMonth() + 1, settings.suscripcionDiaCobro, 12),
   })
 
   return subscription.id

@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getPaymentRequest, isPagos360Configured } from '@/lib/pagos360/client'
 import { handleInitialPaymentPaid } from '@/lib/subscriptions'
-import { SubscriptionStatus } from '@prisma/client'
 
 export async function GET(request: NextRequest) {
   try {
@@ -62,10 +61,7 @@ export async function GET(request: NextRequest) {
             montoMensual: subscription.montoMensual,
             initialPaymentPaidAt: subscription.initialPaymentPaidAt,
             adhesionId: subscription.adhesionId,
-            canAdhere:
-              subscription.medio === 'CBU' ||
-              Boolean(subscription.initialPaymentPaidAt) ||
-              subscription.estado === SubscriptionStatus.PENDIENTE_FIRMA,
+            canAdhere: Boolean(subscription.initialPaymentPaidAt),
           }
         : null,
     })

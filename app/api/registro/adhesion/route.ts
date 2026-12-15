@@ -81,17 +81,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Tarjeta: primero hay que pagar el mes inicial
-    if (data.medio === 'TARJETA') {
-      if (!existing?.initialPaymentPaidAt) {
-        return NextResponse.json(
-          {
-            error:
-              'Primero tenés que pagar el primer mes. Después podés adherirte al débito automático.',
-          },
-          { status: 400 }
-        )
-      }
+    // Siempre: primer mes con tarjeta → después adhesión (tarjeta o CBU)
+    if (!existing?.initialPaymentPaidAt) {
+      return NextResponse.json(
+        {
+          error:
+            'Primero tenés que pagar el primer mes con tarjeta. Después elegís el medio del débito automático.',
+        },
+        { status: 400 }
+      )
     }
 
     const externalReference = `REG-${registration.id}`
@@ -188,9 +186,7 @@ export async function POST(request: NextRequest) {
       estado: subscription.estado,
       montoMensual: subscription.montoMensual,
       message:
-        data.medio === 'TARJETA'
-          ? 'Adhesión creada. Firmala por email: al autorizar se activa tu membresía y el débito queda programado para los próximos meses.'
-          : 'Adhesión creada. Firmala por email: al autorizar debitamos el primer mes y recién ahí se activa la membresía.',
+        'Adhesión creada. Firmala por email: al autorizar se activa tu membresía. El primer mes ya está pago; el débito automático arranca el mes siguiente.',
     })
   } catch (error: any) {
     console.error('Error creando adhesión:', error)

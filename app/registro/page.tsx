@@ -22,7 +22,16 @@ import {
 } from '@/components/ui/select'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToast } from '@/components/ui/use-toast'
-import { CheckCircle, Info, CreditCard, Lock, Landmark, Mail, ArrowRight } from 'lucide-react'
+import {
+  CheckCircle,
+  Info,
+  CreditCard,
+  Lock,
+  Landmark,
+  Mail,
+  ArrowRight,
+  ExternalLink,
+} from 'lucide-react'
 import Link from 'next/link'
 import { FlowCallout, RegistrationStepper } from '@/components/registro/flow-guide'
 
@@ -45,6 +54,10 @@ function RegistroPageInner() {
   const [pagoLoading, setPagoLoading] = useState(false)
   const [billing, setBilling] = useState<BillingPublicConfig | null>(null)
   const [syncingPayment, setSyncingPayment] = useState(false)
+  const [credencialLookup, setCredencialLookup] = useState<{
+    documento: string
+    email: string
+  } | null>(null)
   const { toast } = useToast()
 
   const {
@@ -73,8 +86,15 @@ function RegistroPageInner() {
   })
 
   const tipoDocumento = watch('tipoDocumento')
+  const emailRegistrado = credencialLookup?.email || watch('email')
+  const documentoRegistrado = credencialLookup?.documento || watch('documento')
   const medio = watchAdhesion('medio')
   const numeroTarjeta = watchAdhesion('medio') === 'TARJETA' ? watchAdhesion('numeroTarjeta') : ''
+
+  const credencialHref =
+    documentoRegistrado && emailRegistrado
+      ? `/credencial?doc=${encodeURIComponent(documentoRegistrado)}&email=${encodeURIComponent(emailRegistrado)}`
+      : '/credencial'
 
   useEffect(() => {
     fetch('/api/settings/pagos')
@@ -107,8 +127,18 @@ function RegistroPageInner() {
     setRegistrationId(rid)
     setValueAdhesion('registrationId', rid)
 
+    const applyLookup = (data: { documento?: string; email?: string }) => {
+      if (data.documento && data.email) {
+        setCredencialLookup({ documento: data.documento, email: data.email })
+      }
+    }
+
     if (paso === 'pago-pendiente') {
       setStep('pago-pendiente')
+      fetch(`/api/registro/suscripcion?registrationId=${encodeURIComponent(rid)}`)
+        .then((res) => res.json())
+        .then(applyLookup)
+        .catch(() => {})
       return
     }
     if (paso === 'pago-rechazado') {
@@ -122,6 +152,7 @@ function RegistroPageInner() {
       fetch(`/api/registro/suscripcion?registrationId=${encodeURIComponent(rid)}`)
         .then((res) => res.json())
         .then((data) => {
+          applyLookup(data)
           if (data.subscription?.initialPaymentPaidAt || data.subscription?.canAdhere) {
             setStep('adhesion')
           } else {
@@ -147,6 +178,7 @@ function RegistroPageInner() {
       }
       const responseData = await response.json()
       setRegistrationId(responseData.registrationId)
+      setCredencialLookup({ documento: data.documento, email: data.email })
       setValueAdhesion('registrationId', responseData.registrationId)
       setValueAdhesion('titularNombre', `${data.nombre} ${data.apellido}`.slice(0, 50))
       setStep('elegir-medio')
@@ -264,6 +296,12 @@ function RegistroPageInner() {
               <CardTitle className="text-2xl text-[var(--nexo-deep)]">Revisá tu email</CardTitle>
               <CardDescription className="text-base text-[var(--nexo-deep)]/80">
                 Buscá el correo de Pagos360 / TRABAJOYATEST con el asunto de solicitud de adhesión.
+                {emailRegistrado ? (
+                  <>
+                    {' '}
+                    Lo enviamos a <span className="font-medium text-[var(--nexo-ink)]">{emailRegistrado}</span>.
+                  </>
+                ) : null}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-sm text-[var(--nexo-deep)]">
@@ -276,12 +314,47 @@ function RegistroPageInner() {
                     : 'Al confirmar, se programa el primer débito; cuando se acredite, se activa.'}
                 </li>
               </ol>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--nexo-deep)]/60">
+                  Abrí tu correo
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Button asChild variant="outline" className="w-full border-[var(--nexo-deep)]/20">
+                    <a
+                      href="https://mail.google.com/mail/u/0/#inbox"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Gmail
+                      <ExternalLink className="ml-1.5 h-3.5 w-3.5 opacity-70" />
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" className="w-full border-[var(--nexo-deep)]/20">
+                    <a
+                      href="https://outlook.live.com/mail/0/inbox"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Outlook
+                      <ExternalLink className="ml-1.5 h-3.5 w-3.5 opacity-70" />
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" className="w-full border-[var(--nexo-deep)]/20">
+                    <a href="mailto:" target="_blank" rel="noopener noreferrer">
+                      App de correo
+                      <ExternalLink className="ml-1.5 h-3.5 w-3.5 opacity-70" />
+                    </a>
+                  </Button>
+                </div>
+              </div>
+
               <div className="rounded-lg bg-[var(--nexo-mist)] p-4 text-[var(--nexo-deep)]/80">
                 <p className="font-medium text-[var(--nexo-ink)]">¿No lo ves?</p>
                 <p className="mt-1">Revisá spam o promociones. El mail puede tardar 1–2 minutos.</p>
               </div>
               <Button asChild className="w-full bg-[var(--nexo-aqua)] text-[var(--nexo-ink)] hover:bg-[var(--nexo-teal)] hover:text-white">
-                <Link href="/credencial">Ya firmé — ir a mi credencial</Link>
+                <Link href={credencialHref}>Ya firmé — ir a mi credencial</Link>
               </Button>
             </CardContent>
           </Card>

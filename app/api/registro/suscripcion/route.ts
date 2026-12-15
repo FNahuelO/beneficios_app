@@ -52,6 +52,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       registrationId,
       registrationEstado: registration.estado,
+      documento: registration.documento,
+      email: registration.user.email,
       subscription: subscription
         ? {
             id: subscription.id,

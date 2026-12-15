@@ -23,6 +23,8 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToast } from '@/components/ui/use-toast'
 import { CheckCircle, Info, CreditCard, Lock, Landmark, Mail, ArrowRight } from 'lucide-react'
+import Link from 'next/link'
+import { FlowCallout, RegistrationStepper } from '@/components/registro/flow-guide'
 
 type BillingPublicConfig = {
   pagosDebitoTarjetaEnabled: boolean
@@ -222,8 +224,19 @@ function RegistroPageInner() {
 
   if (syncingPayment) {
     return (
-      <div className="min-h-screen nexo-atmosphere flex items-center justify-center">
-        <p className="text-[var(--nexo-deep)]">Confirmando tu pago...</p>
+      <div className="min-h-screen nexo-atmosphere flex flex-col items-center justify-center px-4">
+        <div className="w-full max-w-md text-center">
+          <RegistrationStepper medio="TARJETA" current="adhesion" />
+          <FlowCallout
+            tone="success"
+            eyebrow="Paso 2 listo"
+            title="Confirmando tu pago del primer mes…"
+          >
+            En unos segundos vas a adherir el débito automático. Estás a un paso de activar tu
+            membresía.
+          </FlowCallout>
+          <p className="text-sm text-[var(--nexo-deep)]/70">Esto puede demorar un momento.</p>
+        </div>
       </div>
     )
   }
@@ -232,19 +245,45 @@ function RegistroPageInner() {
     return (
       <div className="min-h-screen nexo-atmosphere py-12">
         <div className="container max-w-2xl px-4">
+          <RegistrationStepper medio={selectedMedio} current="firma" />
+          <FlowCallout
+            tone="success"
+            eyebrow="Último paso"
+            title="Estás a un paso de activar tu membresía"
+          >
+            {selectedMedio === 'TARJETA'
+              ? 'Tu primer mes ya está pago. Solo falta autorizar el débito automático desde el email de Pagos360.'
+              : 'Solo falta autorizar la adhesión CBU desde el email. Cuando se confirme el cobro, activamos tu membresía.'}
+          </FlowCallout>
           <Card className="shadow-lg">
             <div className="h-7 rounded-t-lg bg-[var(--nexo-ink)]"></div>
             <CardHeader className="text-center">
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-green-600">
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--nexo-mint)] text-[var(--nexo-teal)]">
                 <Mail className="h-8 w-8" />
               </div>
               <CardTitle className="text-2xl text-[var(--nexo-deep)]">Revisá tu email</CardTitle>
-              <CardDescription className="text-base">
-                {selectedMedio === 'TARJETA'
-                  ? 'Firmá la adhesión de Pagos360. Al autorizarla se activa tu membresía y queda el débito automático para los próximos meses.'
-                  : 'Firmá la adhesión de Pagos360. Al autorizarla debitamos el primer mes y recién ahí se activa tu membresía.'}
+              <CardDescription className="text-base text-[var(--nexo-deep)]/80">
+                Buscá el correo de Pagos360 / TRABAJOYATEST con el asunto de solicitud de adhesión.
               </CardDescription>
             </CardHeader>
+            <CardContent className="space-y-4 text-sm text-[var(--nexo-deep)]">
+              <ol className="list-decimal space-y-2 pl-5">
+                <li>Abrí el mail de adhesión a débito automático.</li>
+                <li>Tocá el enlace para confirmar / firmar.</li>
+                <li>
+                  {selectedMedio === 'TARJETA'
+                    ? 'Al confirmar, tu membresía se activa sola (webhook).'
+                    : 'Al confirmar, se programa el primer débito; cuando se acredite, se activa.'}
+                </li>
+              </ol>
+              <div className="rounded-lg bg-[var(--nexo-mist)] p-4 text-[var(--nexo-deep)]/80">
+                <p className="font-medium text-[var(--nexo-ink)]">¿No lo ves?</p>
+                <p className="mt-1">Revisá spam o promociones. El mail puede tardar 1–2 minutos.</p>
+              </div>
+              <Button asChild className="w-full bg-[var(--nexo-aqua)] text-[var(--nexo-ink)] hover:bg-[var(--nexo-teal)] hover:text-white">
+                <Link href="/credencial">Ya firmé — ir a mi credencial</Link>
+              </Button>
+            </CardContent>
           </Card>
         </div>
       </div>
@@ -255,21 +294,30 @@ function RegistroPageInner() {
     return (
       <div className="min-h-screen nexo-atmosphere py-12">
         <div className="container max-w-2xl px-4">
+          <RegistrationStepper medio="TARJETA" current="pago" />
+          <FlowCallout
+            tone="warn"
+            eyebrow="Paso 2 de 4"
+            title={
+              step === 'pago-rechazado'
+                ? 'El pago no se completó'
+                : 'Todavía no confirmamos el pago'
+            }
+          >
+            {step === 'pago-rechazado'
+              ? 'Podés reintentar con otra tarjeta. Sin el pago del primer mes no podemos activar la membresía.'
+              : 'Si ya pagaste en Pagos360, tocá “Ya pagué”. Después te pedimos adherir el débito automático.'}
+          </FlowCallout>
           <Card className="shadow-lg">
             <div className="h-7 rounded-t-lg bg-[var(--nexo-ink)]"></div>
             <CardHeader>
               <CardTitle className="text-[var(--nexo-deep)]">
                 {step === 'pago-rechazado' ? 'Pago rechazado' : 'Pago pendiente'}
               </CardTitle>
-              <CardDescription>
-                {step === 'pago-rechazado'
-                  ? 'El pago no se completó. Podés intentar de nuevo.'
-                  : 'Todavía no confirmamos el pago. Si ya pagaste, esperá unos segundos y volvé a intentar.'}
-              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <Button
-                className="w-full"
+                className="w-full bg-[var(--nexo-aqua)] text-[var(--nexo-ink)] hover:bg-[var(--nexo-teal)] hover:text-white"
                 disabled={pagoLoading || !registrationId}
                 onClick={startTarjetaCheckout}
               >
@@ -312,18 +360,24 @@ function RegistroPageInner() {
     return (
       <div className="min-h-screen nexo-atmosphere py-12">
         <div className="container max-w-2xl px-4">
-          <div className="mb-8 text-center">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-green-600">
-              <CheckCircle className="h-8 w-8" />
+          <RegistrationStepper medio={null} current="pago" />
+          <div className="mb-6 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--nexo-mint)] text-[var(--nexo-teal)]">
+              <CheckCircle className="h-7 w-7" />
             </div>
-            <h1 className="mb-2 text-4xl font-bold tracking-tight text-[var(--nexo-deep)]">
-              Registro Exitoso
+            <h1 className="mb-2 text-3xl font-bold tracking-tight text-[var(--nexo-deep)]">
+              Datos guardados
             </h1>
-            <p className="text-lg text-[var(--nexo-deep)]">
+            <p className="text-[var(--nexo-deep)]/80">
               {billing?.suscripcionDescripcion || 'Membresía'} —{' '}
               {monto > 0 ? `$${monto.toLocaleString('es-AR')} ARS / mes` : 'Monto a configurar'}
             </p>
           </div>
+
+          <FlowCallout eyebrow="Siguiente" title="Elegí cómo activar tu membresía">
+            Con tarjeta pagás el primer mes ahora y después adherís el débito automático. Con CBU
+            firmás una adhesión y el cobro se programa en días hábiles.
+          </FlowCallout>
 
           <div className="grid gap-4">
             {billing?.pagosDebitoTarjetaEnabled && (
@@ -333,9 +387,13 @@ function RegistroPageInner() {
                     <CreditCard className="h-5 w-5" />
                     Tarjeta
                   </CardTitle>
-                  <CardDescription>
-                    1) Pagás el primer mes ahora · 2) Te adherís al débito automático · 3) Ahí se
-                    activa la membresía
+                  <CardDescription className="space-y-2 text-[var(--nexo-deep)]/75">
+                    <span className="block font-medium text-[var(--nexo-ink)]">
+                      Te quedan 3 pasos
+                    </span>
+                    <span className="block">
+                      1) Pagar primer mes en Pagos360 · 2) Adherir débito · 3) Firmar por email
+                    </span>
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -344,9 +402,12 @@ function RegistroPageInner() {
                     disabled={pagoLoading || !billing.configured || monto <= 0}
                     onClick={startTarjetaCheckout}
                   >
-                    {pagoLoading ? 'Redirigiendo...' : 'Pagar primer mes'}
+                    {pagoLoading ? 'Redirigiendo a Pagos360...' : 'Pagar primer mes'}
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>
+                  <p className="mt-3 text-center text-xs text-[var(--nexo-deep)]/60">
+                    Te vamos a llevar al checkout seguro de Pagos360 y después volvés a nexo.
+                  </p>
                 </CardContent>
               </Card>
             )}
@@ -358,8 +419,13 @@ function RegistroPageInner() {
                     <Landmark className="h-5 w-5" />
                     CBU / Débito en cuenta
                   </CardTitle>
-                  <CardDescription>
-                    Una sola adhesión: firmás, debitamos el primer mes y recién ahí se activa
+                  <CardDescription className="space-y-2 text-[var(--nexo-deep)]/75">
+                    <span className="block font-medium text-[var(--nexo-ink)]">
+                      Te quedan 2 pasos
+                    </span>
+                    <span className="block">
+                      1) Cargar CBU · 2) Firmar adhesión por email (el cobro no es inmediato)
+                    </span>
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -385,6 +451,23 @@ function RegistroPageInner() {
     return (
       <div className="min-h-screen nexo-atmosphere py-12">
         <div className="container max-w-2xl px-4">
+          <RegistrationStepper
+            medio={medio === 'CBU' ? 'CBU' : 'TARJETA'}
+            current="adhesion"
+          />
+          <FlowCallout
+            tone="success"
+            eyebrow={medio === 'TARJETA' ? 'Paso 3 de 4' : 'Paso 2 de 3'}
+            title={
+              medio === 'TARJETA'
+                ? '¡Pago confirmado! Estás a un paso de activar tu suscripción'
+                : 'Cargá tu CBU para autorizar el débito automático'
+            }
+          >
+            {medio === 'TARJETA'
+              ? 'Ahora adherís la tarjeta al débito automático. Después Pagos360 te manda un email para firmar y ahí se activa la membresía.'
+              : 'Con CBU no hay checkout ahora: firmás la adhesión y el primer cobro se programa con al menos 3 días hábiles.'}
+          </FlowCallout>
           <Card className="shadow-lg">
             <div className="h-7 rounded-t-lg bg-[var(--nexo-ink)]"></div>
             <CardHeader>
@@ -406,7 +489,7 @@ function RegistroPageInner() {
                   <span>
                     {medio === 'TARJETA'
                       ? 'Primer mes ya pago. Al firmar la adhesión se activa tu membresía.'
-                      : 'Al firmar se debita el primer mes y recién ahí se activa.'}
+                      : 'Al firmar se programa el primer débito; la membresía se activa al acreditarse.'}
                   </span>
                 </div>
               </CardDescription>
@@ -533,11 +616,11 @@ function RegistroPageInner() {
                   </>
                 )}
 
-                <div className="flex items-start gap-2 rounded-lg bg-blue-50 p-4">
-                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-                  <p className="text-sm text-blue-800">
-                    Pagos360 te pide firmar/autorizar por email. No guardamos el número completo de
-                    tarjeta ni el CBU.
+                <div className="flex items-start gap-2 rounded-lg bg-[var(--nexo-mist)] p-4">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nexo-teal)]" />
+                  <p className="text-sm text-[var(--nexo-deep)]">
+                    Después de enviar, Pagos360 te manda un email para firmar. No guardamos el
+                    número completo de tarjeta ni el CBU.
                   </p>
                 </div>
 
@@ -547,7 +630,11 @@ function RegistroPageInner() {
                   size="lg"
                   disabled={pagoLoading}
                 >
-                  {pagoLoading ? 'Creando adhesión...' : 'Adherir débito automático'}
+                  {pagoLoading
+                    ? 'Creando adhesión...'
+                    : medio === 'TARJETA'
+                      ? 'Continuar — recibir email de firma'
+                      : 'Continuar — adherir CBU'}
                 </Button>
               </form>
             </CardContent>
@@ -560,7 +647,7 @@ function RegistroPageInner() {
   return (
     <div className="min-h-screen nexo-atmosphere py-12">
       <div className="container max-w-4xl px-4">
-        <div className="mb-8 text-center">
+        <div className="mb-6 text-center">
           <h1 className="font-display mb-2 text-4xl font-bold tracking-tight text-[var(--nexo-deep)]">
             Sumate a nexo
           </h1>
@@ -568,6 +655,12 @@ function RegistroPageInner() {
             Completá el formulario para acceder a salud, telemedicina y beneficios
           </p>
         </div>
+
+        <RegistrationStepper medio={null} current="datos" />
+        <FlowCallout eyebrow="Paso 1" title="Empezá con tus datos">
+          Después vas a pagar el primer mes (tarjeta) o adherir un CBU, y firmar el débito
+          automático. La membresía se activa al completar esos pasos.
+        </FlowCallout>
 
         <div className="rounded-lg bg-white shadow-lg">
           <div className="h-7 rounded-t-lg bg-[var(--nexo-ink)]"></div>
@@ -694,7 +787,7 @@ function RegistroPageInner() {
                 size="lg"
                 disabled={loading}
               >
-                {loading ? 'Procesando...' : 'Enviar solicitud'}
+                {loading ? 'Procesando...' : 'Continuar al pago'}
               </Button>
             </form>
           </div>

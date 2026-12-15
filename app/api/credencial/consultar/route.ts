@@ -32,7 +32,26 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const credentialId = registrationRequest.user?.credential?.id
+    // Si el registro está aprobado pero falta el registro Credential (datos viejos / bugs),
+    // lo creamos on-the-fly para poder mostrar QR y PDF.
+    let credential = registrationRequest.user?.credential || null
+    if (registrationRequest.estado === 'APROBADO' && !credential) {
+      credential = await prisma.credential.upsert({
+        where: { userId: registrationRequest.userId },
+        update: {
+          estado: 'APROBADO',
+          qrPayload: registrationRequest.id,
+        },
+        create: {
+          userId: registrationRequest.userId,
+          estado: 'APROBADO',
+          numeroSocio: `SOC-${Date.now()}`,
+          qrPayload: registrationRequest.id,
+        },
+      })
+    }
+
+    const credentialId = credential?.id || null
 
     // Generar token QR temporal si la credencial existe y está aprobada
     let qrToken = null
@@ -40,7 +59,10 @@ export async function POST(request: NextRequest) {
     if (credentialId && registrationRequest.estado === 'APROBADO') {
       qrToken = generateQRToken(credentialId)
       const baseUrl =
-        process.env.NEXTAUTH_URL || request.headers.get('origin') || 'http://localhost:3000'
+        process.env.NEXTAUTH_URL ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        request.headers.get('origin') ||
+        'http://localhost:3000'
       qrTokenURL = generateQRTokenURL(qrToken, baseUrl)
     }
 
@@ -49,8 +71,8 @@ export async function POST(request: NextRequest) {
       tipoDocumento: registrationRequest.tipoDocumento,
       documento: registrationRequest.documento,
       estado: registrationRequest.estado,
-      numeroSocio: registrationRequest.user?.credential?.numeroSocio || null,
-      credentialId: credentialId || null,
+      numeroSocio: credential?.numeroSocio || null,
+      credentialId,
       fechaAlta: registrationRequest.createdAt,
       comentarioAdmin: registrationRequest.comentarioAdmin,
       qrToken,

@@ -251,3 +251,22 @@ export function formatDueDate(date: Date): string {
   const yyyy = date.getFullYear()
   return `${dd}-${mm}-${yyyy}`
 }
+
+/** Pagos360: mínimo ~72hs hábiles para first_due_date de débitos CBU. */
+export async function getNextBusinessDay(from: Date, days = 3): Promise<Date> {
+  const result = await request<string>('/validator/next-business-day', {
+    method: 'POST',
+    body: JSON.stringify({
+      next_business_day: {
+        date: formatDueDate(from),
+        days,
+      },
+    }),
+  })
+
+  const parsed = new Date(result)
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error(`Fecha hábil inválida desde Pagos360: ${result}`)
+  }
+  return parsed
+}

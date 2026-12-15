@@ -16,6 +16,7 @@ import {
   getCardDebitRequest,
   getCbuAdhesion,
   getCbuDebitRequest,
+  getNextBusinessDay,
   getPaymentRequest,
 } from '@/lib/pagos360/client'
 
@@ -131,13 +132,19 @@ export async function createDebitForSubscription(
   }
 
   const settings = await getBillingSettings()
-  const dueDate = options?.dueDate || computeNextDebitAt(settings.suscripcionDiaCobro, new Date())
+  let dueDate = options?.dueDate || computeNextDebitAt(settings.suscripcionDiaCobro, new Date())
   let period = options?.forcePeriod || periodFromDate(dueDate)
 
   // Débito en tarjeta: el período debe ser mayor al mes en curso (regla Pagos360).
   // Visa/MC liquidan días 10 y 20; hay que crear la solicitud con ≥24h de anticipación.
   if (subscription.medio === DebitMedio.TARJETA) {
     period = ensureCardDebitPeriod(period)
+  } else {
+    // CBU: mínimo 72hs hábiles entre hoy y first_due_date
+    dueDate = await getNextBusinessDay(new Date(), 3)
+    if (!options?.forcePeriod) {
+      period = periodFromDate(dueDate)
+    }
   }
 
   const existing = await prisma.debitCharge.findUnique({
@@ -341,18 +348,20 @@ export async function handleAdhesionSigned(params: {
     return subscription.id
   }
 
-  // CBU: firmar + primer débito inmediato; activación al paid
+  // CBU: firmar + primer débito (≥72hs hábiles); activación al paid
+  const cbuDue = await getNextBusinessDay(now, 3)
+
   await prisma.subscription.update({
     where: { id: subscription.id },
     data: {
       estado: SubscriptionStatus.FIRMADA,
-      nextDebitAt: now,
+      nextDebitAt: cbuDue,
     },
   })
 
   await createDebitForSubscription(subscription.id, {
-    forcePeriod: periodFromDate(now),
-    dueDate: now,
+    forcePeriod: periodFromDate(cbuDue),
+    dueDate: cbuDue,
   })
 
   return subscription.id

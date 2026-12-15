@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'entity_id inválido' }, { status: 400 })
     }
 
-    console.log('Webhook Pagos360:', { entityName, type, entityId })
+    console.log('Webhook Pagos360 payload:', JSON.stringify(body))
 
     if (entityName === 'payment_request') {
       if (type === 'paid') {

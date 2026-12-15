@@ -17,7 +17,8 @@ function siteUrl() {
 }
 
 function logoUrl() {
-  return `${siteUrl()}/nexo-logo.png`
+  // Versión liviana (~35KB, 336px) para que no tarde en cargar en clientes de correo
+  return `${siteUrl()}/email/nexo-logo.png`
 }
 
 function escapeHtml(value: string) {
@@ -61,7 +62,7 @@ function nexoEmailLayout(params: {
             </tr>
             <tr>
               <td style="padding:28px 32px 12px 32px;background:#f7f4ef;" align="left">
-                <img src="${logo}" alt="nexo Salud y Beneficios" width="168" style="display:block;width:168px;max-width:60%;height:auto;border:0;" />
+                <img src="${logo}" alt="nexo Salud y Beneficios" width="168" height="50" style="display:block;width:168px;max-width:60%;height:auto;border:0;" />
               </td>
             </tr>
             <tr>
